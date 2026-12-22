@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Administração | KC Joias</title>
+  <link rel="stylesheet" href="/src/admin.css">
+</head>
+<body>
+  <main class="admin-container">
+
+    <section class="login-card" id="loginCard">
+      <div class="brand">KC <span>JOIAS</span></div>
+      <p class="subtitle">ÁREA ADMINISTRATIVA</p>
+      <h1>Bem-vinda!</h1>
+      <p class="description">Entre para gerenciar sua loja.</p>
+      <form id="loginForm">
+        <label for="email">E-mail</label>
+        <input id="email" type="email" required placeholder="Seu e-mail">
+        <label for="password">Senha</label>
+        <input id="password" type="password" required placeholder="Sua senha">
+        <button type="submit" id="loginButton">Entrar</button>
+        <p id="message" role="alert"></p>
+      </form>
+    </section>
+
+    <section class="dashboard-card" id="dashboardCard" hidden>
+      <div class="brand">KC <span>JOIAS</span></div>
+      <p class="subtitle">ÁREA ADMINISTRATIVA</p>
+      <h1>Painel da loja</h1>
+      <p class="description">Acompanhe e gerencie sua loja.</p>
+
+      <div class="metrics" id="metrics">
+        <article><span>Produtos ativos</span><strong id="metricProducts">—</strong></article>
+        <article><span>Pedidos</span><strong id="metricOrders">—</strong></article>
+        <article><span>Vendas aprovadas</span><strong id="metricSales">—</strong></article>
+        <article><span>Estoque baixo</span><strong id="metricStock">—</strong></article>
+      </div>
+
+      <div class="dashboard-options">
+        <button class="menu-option" id="productsButton">Produtos <span>Cadastro, fotos e categorias</span></button>
+        <button class="menu-option" id="stockButton">Estoque <span>Entradas, saídas e histórico</span></button>
+        <button class="menu-option" id="ordersButton">Pedidos <span>Pedidos e situação das compras</span></button>
+        <button class="menu-option" id="customersButton">Clientes <span>Dados e histórico de pedidos</span></button>
+        <button class="menu-option" id="paymentsButton">Pagamentos <span>Links e acompanhamento</span></button>
+        <button class="menu-option" id="settingsButton">Configurações <span>Informações da administração</span></button>
+      </div>
+
+      <button id="logoutButton" class="logout-button">Sair</button>
+    </section>
+
+    <section class="panel" id="productsPanel" hidden>
+      <div class="brand">KC <span>JOIAS</span></div>
+      <p class="subtitle">GERENCIAMENTO DE PRODUTOS</p>
+      <button class="back-button" id="backButton">← Voltar ao painel</button>
+
+      <div class="panel-heading">
+        <div>
+          <h1>Produtos</h1>
+          <p class="description">Cadastre e organize o catálogo.</p>
+        </div>
+        <button id="newProductButton">+ Novo produto</button>
+      </div>
+
+      <form id="productForm" class="form-card" hidden>
+        <h2 id="productFormTitle">Novo produto</h2>
+
+        <label for="productName">Nome *</label>
+        <input id="productName" required>
+
+        <label for="productSku">Código (SKU)</label>
+        <input id="productSku" placeholder="Ex.: KC001">
+
+        <label for="productDescription">Descrição</label>
+        <textarea id="productDescription" rows="3"></textarea>
+
+        <label for="productCategory">Categoria</label>
+        <select id="productCategory">
+          <option value="">Sem categoria</option>
+        </select>
+
+        <div class="form-row">
+          <div>
+            <label for="productPrice">Preço de venda (R$) *</label>
+            <input id="productPrice" type="number" min="0.01" step="0.01" required>
+          </div>
+          <div>
+            <label for="productCost">Custo (R$)</label>
+            <input id="productCost" type="number" min="0" step="0.01">
+          </div>
+        </div>
+
+        <label for="productStock">Estoque inicial *</label>
+        <input id="productStock" type="number" min="0" step="1" required value="0">
+
+        <label for="productPhotos">Fotos do produto</label>
+        <input id="productPhotos" type="file" accept="image/*" multiple>
+        <p class="form-hint">Você pode selecionar várias fotos.</p>
+
+        <label class="check-label">
+          <input id="productFeatured" type="checkbox">
+          Destacar este produto na loja
+        </label>
+
+        <p id="productMessage" class="message" role="alert"></p>
+        <div class="form-actions">
+          <button type="button" id="cancelProductButton" class="secondary-button">Cancelar</button>
+          <button type="submit" id="saveProductButton">Salvar produto</button>
+        </div>
+      </form>
+
+      <div class="category-box">
+        <h2>Categorias</h2>
+        <form id="categoryForm" class="inline-form">
+          <input id="categoryName" placeholder="Nova categoria" required>
+          <button type="submit">Adicionar</button>
+        </form>
+        <div id="categoryList" class="category-list"></div>
+      </div>
+
+      <div class="catalog-heading">
+        <h2>Catálogo cadastrado</h2>
+        <span id="productCount">0 produtos</span>
+      </div>
+      <div id="productList" class="product-list">Carregando produtos...</div>
+    </section>
+
+    <section class="panel" id="stockPanel" hidden>
+      <div class="brand">KC <span>JOIAS</span></div>
+      <p class="subtitle">CONTROLE DE ESTOQUE</p>
+      <button class="back-button" id="backStockButton">← Voltar ao painel</button>
+      <h1>Estoque</h1>
+      <p class="description">Registre entradas e saídas.</p>
+
+      <form id="stockForm" class="form-card">
+        <label for="stockProduct">Produto *</label>
+        <select id="stockProduct" required><option value="">Selecione</option></select>
+
+        <label for="stockType">Movimentação *</label>
+        <select id="stockType">
+          <option value="entrada">Entrada</option>
+          <option value="saida">Saída</option>
+        </select>
+
+        <label for="stockQuantity">Quantidade *</label>
+        <input id="stockQuantity" type="number" min="1" step="1" required>
+
+        <label for="stockReason">Motivo *</label>
+        <select id="stockReason">
+          <option value="compra">Compra / reposição</option>
+          <option value="venda">Venda</option>
+          <option value="ajuste">Ajuste de estoque</option>
+          <option value="devolucao">Devolução</option>
+          <option value="perda">Perda / avaria</option>
+        </select>
+
+        <label for="stockNotes">Observações</label>
+        <textarea id="stockNotes" rows="2"></textarea>
+        <p id="stockMessage" class="message" role="alert"></p>
+        <button type="submit" id="saveStockButton">Registrar movimentação</button>
+      </form>
+
+      <div class="catalog-heading"><h2>Movimentações recentes</h2></div>
+      <div id="stockList" class="product-list"></div>
+    </section>
+
+    <section class="panel" id="ordersPanel" hidden>
+      <div class="brand">KC <span>JOIAS</span></div>
+      <p class="subtitle">GERENCIAMENTO DE VENDAS</p>
+      <button class="back-button" data-back>← Voltar ao painel</button>
+      <h1>Pedidos</h1>
+      <p class="description">Consulte e atualize os pedidos recebidos.</p>
+      <div id="ordersList" class="product-list">Carregando pedidos...</div>
+    </section>
+
+    <section class="panel" id="customersPanel" hidden>
+      <div class="brand">KC <span>JOIAS</span></div>
+      <p class="subtitle">RELACIONAMENTO</p>
+      <button class="back-button" data-back>← Voltar ao painel</button>
+      <h1>Clientes</h1>
+      <p class="description">Clientes identificados a partir dos pedidos.</p>
+      <div id="customersList" class="product-list">Carregando clientes...</div>
+    </section>
+
+    <section class="panel" id="paymentsPanel" hidden>
+      <div class="brand">KC <span>JOIAS</span></div>
+      <p class="subtitle">CONTROLE FINANCEIRO</p>
+      <button class="back-button" data-back>← Voltar ao painel</button>
+      <h1>Pagamentos</h1>
+      <p class="description">Registre links de pagamento e acompanhe a situação.</p>
+
+      <form id="paymentForm" class="form-card">
+        <h2>Registrar link de pagamento</h2>
+        <label for="paymentOrder">Pedido *</label>
+        <select id="paymentOrder" required><option value="">Selecione um pedido</option></select>
+        <label for="paymentLink">Link do InfinitePay *</label>
+        <input id="paymentLink" type="url" placeholder="https://" required>
+        <p id="paymentMessage" class="message" role="alert"></p>
+        <button type="submit" id="savePaymentButton">Salvar link</button>
+      </form>
+
+      <p class="form-hint">O pagamento será confirmado automaticamente quando o webhook do InfinitePay estiver integrado. Não marque pagamentos como aprovados manualmente.</p>
+      <div class="catalog-heading"><h2>Pagamentos registrados</h2></div>
+      <div id="paymentsList" class="product-list">Carregando pagamentos...</div>
+    </section>
+
+    <section class="panel" id="settingsPanel" hidden>
+      <div class="brand">KC <span>JOIAS</span></div>
+      <p class="subtitle">ADMINISTRAÇÃO</p>
+      <button class="back-button" data-back>← Voltar ao painel</button>
+      <h1>Configurações</h1>
+      <div class="form-card">
+        <h2>KC Joias</h2>
+        <p>Este painel é de acesso administrativo.</p>
+        <p>As informações da loja, integrações e dados de pagamento serão configurados nesta área nas próximas etapas.</p>
+        <p><strong>Pagamento:</strong> InfinitePay</p>
+        <p><strong>Estoque:</strong> atualização manual e futura baixa após confirmação do pagamento.</p>
+      </div>
+    </section>
+
+  </main>
+  <script type="module" src="/src/admin.js"></script>
+</body>
+</html>
