@@ -1,0 +1,1025 @@
+import { supabase } from './supabase.js'
+import './style.css'
+
+let products = []
+let categories = []
+let cart = []
+let selectedCategory = 'Todos'
+let searchTerm = ''
+
+const $ = selector => document.querySelector(selector)
+
+const money = value => Number(value || 0).toLocaleString('pt-BR', {
+  style: 'currency',
+  currency: 'BRL'
+})
+
+const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;'
+})[char])
+
+$('#app').innerHTML = `
+  <div class="announcement">KC JOIAS · SUA ESCOLHA, SEU ESTILO</div>
+
+  <header class="header">
+    <a href="#inicio" class="logo">KC<span>JOIAS</span></a>
+
+    <nav class="main-nav">
+      <a href="#inicio">Início</a>
+      <a href="#colecao" data-category-link="Prata 925">Prata 925</a>
+      <a href="#colecao" data-category-link="Semijoias">Semijoias</a>
+      <a href="#colecao">Coleções</a>
+    </nav>
+
+    <div class="header-actions">
+      <a href="#colecao" class="search-shortcut">Buscar</a>
+      <button class="cart-button" id="cart-button">
+        Sacola <span id="cart-count">0</span>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" id="inicio">
+      <div class="hero-image"></div>
+      <div class="hero-content">
+        <span class="eyebrow">KC JOIAS · SUA ESCOLHA, SEU ESTILO</span>
+        <h1>Seu brilho.<br><em>Seu jeito.</em></h1>
+        <p>
+          Joias que combinam com você, com a sua rotina e com os momentos
+          que merecem ser especiais.
+        </p>
+        <a href="#colecao" class="primary-button">Conheça nossas peças</a>
+      </div>
+    </section>
+
+    <section class="benefits">
+      <div><span>01</span><p>Peças selecionadas</p></div>
+      <div><span>02</span><p>Atendimento próximo</p></div>
+      <div><span>03</span><p>Compra com transparência</p></div>
+    </section>
+
+    <section class="categories-section">
+      <div class="section-title">
+        <span class="eyebrow">EXPLORE A KC</span>
+        <h2>Encontre sua coleção</h2>
+        <p>Escolha a sua favorita e descubra novas possibilidades.</p>
+      </div>
+
+      <div class="category-cards">
+        <button class="category-card silver-card" data-category="Prata 925">
+          <span>BELEZA ATEMPORAL</span>
+          <strong>Prata 925</strong>
+          <small>Explorar coleção →</small>
+        </button>
+
+        <button class="category-card semi-card" data-category="Semijoias">
+          <span>DETALHES QUE ENCANTAM</span>
+          <strong>Semijoias</strong>
+          <small>Explorar coleção →</small>
+        </button>
+      </div>
+    </section>
+
+    <section class="products-section" id="colecao">
+      <div class="section-title">
+        <span class="eyebrow">ESCOLHAS ESPECIAIS</span>
+        <h2>Descubra suas próximas favoritas</h2>
+        <p>Peças para valorizar cada detalhe do seu estilo.</p>
+      </div>
+
+      <div class="category-tabs" id="category-tabs"></div>
+
+      <div class="catalog-tools">
+        <input id="search-input" type="search"
+          placeholder="Buscar uma peça..." aria-label="Buscar produtos">
+      </div>
+
+      <div class="product-grid" id="product-grid">
+        <p>Carregando nossas peças...</p>
+      </div>
+
+      <p class="empty-message" id="empty-message" hidden>
+        Nenhuma peça encontrada. Tente outra busca.
+      </p>
+    </section>
+
+    <section class="trust-section">
+      <div>
+        <span class="eyebrow">UMA EXPERIÊNCIA KC</span>
+        <h2>Comprar bem também é se sentir segura.</h2>
+        <p>
+          Queremos que você escolha suas peças com tranquilidade,
+          tenha informações claras e conte com nosso atendimento
+          sempre que precisar.
+        </p>
+      </div>
+      <div class="trust-points">
+        <p>✓ Informações claras sobre os produtos</p>
+        <p>✓ Atendimento para tirar suas dúvidas</p>
+        <p>✓ Opções de entrega apresentadas antes da compra</p>
+      </div>
+    </section>
+
+    <section class="instagram-section">
+      <span class="eyebrow">ACOMPANHE A KC</span>
+      <h2>Um pouco mais do nosso universo.</h2>
+      <p>Novidades, inspirações e peças especiais.</p>
+      <a href="https://www.instagram.com/usekcjoias/"
+        target="_blank" rel="noopener noreferrer" class="outline-button">
+        Conheça nosso Instagram
+      </a>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <a href="#inicio" class="logo">KC<span>JOIAS</span></a>
+    <p>Beleza em cada detalhe.</p>
+    <div class="footer-links">
+      <a href="#colecao">Coleções</a>
+      <a href="https://www.instagram.com/usekcjoias/"
+        target="_blank" rel="noopener noreferrer">Instagram</a>
+    </div>
+    <small>© 2026 KC Joias. Todos os direitos reservados.</small>
+  </footer>
+`
+
+// Estilos das janelas e da sacola
+const styles = document.createElement('style')
+
+styles.textContent = `
+  .kc-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: rgba(25,25,25,.58);
+    padding: 16px;
+    align-items: center;
+    justify-content: center;
+    overflow-y: auto;
+  }
+
+  .kc-overlay.open { display: flex; }
+
+  .kc-modal {
+    position: relative;
+    background: #FFFFFF;
+    width: 100%;
+    max-width: 760px;
+    max-height: 92vh;
+    overflow-y: auto;
+    padding: 32px;
+    border-radius: 8px;
+    color: #393939;
+  }
+
+  .kc-close {
+    position: absolute;
+    top: 10px;
+    right: 16px;
+    border: 0;
+    background: transparent;
+    font-size: 30px;
+    cursor: pointer;
+    color: #393939;
+  }
+
+  .kc-primary {
+    background: #B49A70;
+    color: #FFFFFF;
+    border: 1px solid #B49A70;
+    padding: 13px 22px;
+    cursor: pointer;
+    border-radius: 3px;
+    font: inherit;
+    transition: background .2s ease, border-color .2s ease;
+  }
+
+  .kc-primary:hover:not(:disabled) {
+    background: #9E845D;
+    border-color: #9E845D;
+  }
+
+  .kc-primary:disabled {
+    opacity: .55;
+    cursor: not-allowed;
+  }
+
+  .kc-secondary {
+    background: #FFFFFF;
+    color: #393939;
+    border: 1px solid #EBE9E5;
+    padding: 11px 18px;
+    cursor: pointer;
+    border-radius: 3px;
+    font: inherit;
+  }
+
+  .kc-secondary:hover {
+    background: #F5F4F1;
+  }
+
+  .kc-modal input,
+  .kc-modal textarea {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #EBE9E5;
+    border-radius: 3px;
+    margin-top: 6px;
+    font: inherit;
+    box-sizing: border-box;
+    color: #393939;
+    background: #FFFFFF;
+  }
+
+  .kc-modal input:focus,
+  .kc-modal textarea:focus {
+    outline: none;
+    border-color: #B49A70;
+  }
+
+  .kc-form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+
+  .kc-field { margin-bottom: 14px; }
+  .kc-field.full { grid-column: 1 / -1; }
+  .kc-field label { font-size: 13px; color: #85817C; }
+
+  .kc-cart-item {
+    display: grid;
+    grid-template-columns: 76px 1fr auto;
+    gap: 14px;
+    align-items: center;
+    padding: 14px 0;
+    border-bottom: 1px solid #EBE9E5;
+  }
+
+  .kc-cart-item img {
+    width: 76px;
+    height: 76px;
+    object-fit: cover;
+    background: #F5F4F1;
+  }
+
+  .kc-cart-item h4 { margin: 0 0 6px; }
+  .kc-cart-item p { margin: 4px 0; color: #85817C; font-size: 13px; }
+
+  .kc-quantity {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-top: 8px;
+  }
+
+  .kc-quantity button {
+    width: 27px;
+    height: 27px;
+    border: 1px solid #EBE9E5;
+    background: #FFFFFF;
+    color: #393939;
+    cursor: pointer;
+  }
+
+  .kc-quantity button:hover {
+    background: #F5F4F1;
+    border-color: #B49A70;
+  }
+
+  .kc-remove {
+    border: 0;
+    background: transparent;
+    color: #85817C;
+    cursor: pointer;
+    font-size: 12px;
+  }
+
+  .kc-remove:hover {
+    color: #393939;
+  }
+
+  .kc-total {
+    display: flex;
+    justify-content: space-between;
+    padding: 18px 0;
+    font-size: 19px;
+    border-top: 1px solid #EBE9E5;
+    margin-top: 16px;
+  }
+
+  .kc-product-layout {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 28px;
+    align-items: center;
+  }
+
+  .kc-product-layout img {
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    background: #F5F4F1;
+  }
+
+  .kc-product-layout h2 {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 34px;
+    font-weight: 500;
+  }
+
+  .kc-product-layout p {
+    line-height: 1.7;
+    color: #85817C;
+  }
+
+  .kc-product-price {
+    display: block;
+    font-size: 23px;
+    margin: 20px 0;
+    color: #B49A70;
+  }
+
+  .kc-status {
+    padding: 12px;
+    background: #FAFAF8;
+    margin: 14px 0;
+    line-height: 1.5;
+    color: #393939;
+  }
+
+  .kc-error {
+    color: #9b3d32;
+    padding: 10px 0;
+  }
+
+  @media(max-width:600px) {
+    .kc-modal { padding: 42px 18px 22px; }
+    .kc-form-grid,
+    .kc-product-layout { grid-template-columns: 1fr; }
+    .kc-cart-item { grid-template-columns: 62px 1fr; }
+    .kc-cart-item > strong { grid-column: 2; }
+    .kc-cart-item img { width: 62px; height: 62px; }
+  }
+`
+
+document.head.appendChild(styles)
+
+// Criação das janelas
+function criarOverlay(id, titulo) {
+  const overlay = document.createElement('div')
+  overlay.className = 'kc-overlay'
+  overlay.id = id
+
+  overlay.innerHTML = `
+    <div class="kc-modal" role="dialog" aria-modal="true">
+      <button class="kc-close" aria-label="Fechar">×</button>
+      <h2>${titulo}</h2>
+      <div class="kc-modal-body"></div>
+    </div>
+  `
+
+  document.body.appendChild(overlay)
+
+  overlay.querySelector('.kc-close').addEventListener('click', () => {
+    fecharOverlay(overlay)
+  })
+
+  overlay.addEventListener('click', event => {
+    if (event.target === overlay) fecharOverlay(overlay)
+  })
+
+  return overlay
+}
+
+const productModal = criarOverlay('product-modal', '')
+const cartModal = criarOverlay('cart-modal', 'Minha sacola')
+const checkoutModal = criarOverlay('checkout-modal', 'Finalizar pedido')
+
+function abrirOverlay(overlay) {
+  overlay.classList.add('open')
+  document.body.style.overflow = 'hidden'
+}
+
+function fecharOverlay(overlay) {
+  overlay.classList.remove('open')
+
+  if (!document.querySelector('.kc-overlay.open')) {
+    document.body.style.overflow = ''
+  }
+}
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    document.querySelectorAll('.kc-overlay.open').forEach(fecharOverlay)
+  }
+})
+
+// Detalhes do produto
+function abrirDetalhes(productId) {
+  const product = products.find(item => item.id === productId)
+  if (!product) return
+
+  const semEstoque = Number(product.stock) <= 0
+
+  productModal.querySelector('.kc-modal-body').innerHTML = `
+    <div class="kc-product-layout">
+      <div>
+        ${product.image
+          ? `<img src="${escapeHTML(product.image)}" alt="${escapeHTML(product.name)}">`
+          : '<div class="kc-status">Foto indisponível</div>'}
+      </div>
+
+      <div>
+        <small>${escapeHTML(product.category)}</small>
+        <h2>${escapeHTML(product.name)}</h2>
+
+        <p>${escapeHTML(
+          product.description || 'Conheça esta peça especial da KC Joias.'
+        )}</p>
+
+        <strong class="kc-product-price">${money(product.price)}</strong>
+
+        <p>${semEstoque ? 'Produto indisponível no momento.' : 'Disponível para compra.'}</p>
+
+        <button
+          class="kc-primary"
+          id="add-to-cart"
+          ${semEstoque ? 'disabled' : ''}
+        >
+          ${semEstoque ? 'Indisponível' : 'Adicionar à sacola'}
+        </button>
+      </div>
+    </div>
+  `
+
+  const addButton = productModal.querySelector('#add-to-cart')
+
+  if (!semEstoque) {
+    addButton.addEventListener('click', () => {
+      const added = adicionarSacola(product.id)
+
+      if (added) {
+        fecharOverlay(productModal)
+        abrirSacola()
+      }
+    })
+  }
+
+  abrirOverlay(productModal)
+}
+
+// Categorias
+function renderCategories() {
+  const tabs = $('#category-tabs')
+
+  tabs.innerHTML = `
+    <button class="tab ${selectedCategory === 'Todos' ? 'active' : ''}"
+      data-category="Todos">Todas</button>
+
+    ${categories.map(category => `
+      <button
+        class="tab ${selectedCategory === category.name ? 'active' : ''}"
+        data-category="${escapeHTML(category.name)}"
+      >
+        ${escapeHTML(category.name)}
+      </button>
+    `).join('')}
+  `
+
+  tabs.querySelectorAll('.tab').forEach(button => {
+    button.addEventListener('click', () => {
+      selectedCategory = button.dataset.category
+      renderCategories()
+      renderProducts()
+    })
+  })
+}
+
+// Catálogo
+function renderProducts() {
+  const grid = $('#product-grid')
+
+  const filtered = products.filter(product => {
+    const matchesCategory =
+      selectedCategory === 'Todos' || product.category === selectedCategory
+
+    const matchesSearch =
+      `${product.name} ${product.description || ''}`
+        .toLowerCase()
+        .includes(searchTerm.toLowerCase())
+
+    return matchesCategory && matchesSearch
+  })
+
+  grid.innerHTML = filtered.map(product => {
+    const semEstoque = Number(product.stock) <= 0
+
+    return `
+      <article class="product-card">
+        <div class="product-image">
+          ${product.image ? `
+            <img
+              src="${escapeHTML(product.image)}"
+              alt="${escapeHTML(product.name)}"
+              loading="lazy"
+            >
+          ` : ''}
+
+          <span class="product-category">
+            ${escapeHTML(product.category)}
+          </span>
+        </div>
+
+        <div class="product-info">
+          <h3>${escapeHTML(product.name)}</h3>
+
+          ${product.description ? `
+            <p class="product-description">
+              ${escapeHTML(product.description)}
+            </p>
+          ` : ''}
+
+          <strong>${money(product.price)}</strong>
+
+          <button
+            class="add-button"
+            data-details="${escapeHTML(product.id)}"
+          >
+            Ver detalhes →
+          </button>
+
+          <button
+            class="kc-primary"
+            data-add="${escapeHTML(product.id)}"
+            ${semEstoque ? 'disabled' : ''}
+          >
+            ${semEstoque ? 'Indisponível' : 'Adicionar à sacola'}
+          </button>
+        </div>
+      </article>
+    `
+  }).join('')
+
+  $('#empty-message').hidden = filtered.length > 0
+
+  grid.querySelectorAll('[data-details]').forEach(button => {
+    button.addEventListener('click', () => {
+      abrirDetalhes(button.dataset.details)
+    })
+  })
+
+  grid.querySelectorAll('[data-add]').forEach(button => {
+    button.addEventListener('click', () => {
+      const added = adicionarSacola(button.dataset.add)
+
+      if (added) abrirSacola()
+    })
+  })
+}
+
+// Sacola
+function adicionarSacola(productId) {
+  const product = products.find(item => item.id === productId)
+
+  if (!product) return false
+
+  const existing = cart.find(item => item.id === productId)
+  const quantityInCart = existing ? existing.quantity : 0
+
+  if (quantityInCart + 1 > Number(product.stock)) {
+    alert(`Estoque disponível para ${product.name}: ${product.stock}.`)
+    return false
+  }
+
+  if (existing) {
+    existing.quantity++
+  } else {
+    cart.push({ ...product, quantity: 1 })
+  }
+
+  atualizarContador()
+  return true
+}
+
+function atualizarContador() {
+  const count = cart.reduce((total, item) => total + item.quantity, 0)
+  $('#cart-count').textContent = count
+}
+
+function renderSacola() {
+  const body = cartModal.querySelector('.kc-modal-body')
+
+  if (cart.length === 0) {
+    body.innerHTML = `
+      <p>Sua sacola está vazia.</p>
+      <button class="kc-primary" id="continue-shopping">
+        Continuar comprando
+      </button>
+    `
+
+    body.querySelector('#continue-shopping').addEventListener('click', () => {
+      fecharOverlay(cartModal)
+      $('#colecao').scrollIntoView({ behavior: 'smooth' })
+    })
+
+    return
+  }
+
+  const subtotal = cart.reduce(
+    (total, item) => total + item.price * item.quantity,
+    0
+  )
+
+  body.innerHTML = `
+    ${cart.map(item => `
+      <div class="kc-cart-item">
+        ${item.image
+          ? `<img src="${escapeHTML(item.image)}" alt="${escapeHTML(item.name)}">`
+          : '<div class="kc-status">KC</div>'}
+
+        <div>
+          <h4>${escapeHTML(item.name)}</h4>
+          <p>${money(item.price)} cada</p>
+
+          <div class="kc-quantity">
+            <button data-action="minus" data-id="${escapeHTML(item.id)}">−</button>
+            <span>${item.quantity}</span>
+            <button data-action="plus" data-id="${escapeHTML(item.id)}">+</button>
+            <button class="kc-remove" data-action="remove"
+              data-id="${escapeHTML(item.id)}">Remover</button>
+          </div>
+        </div>
+
+        <strong>${money(item.price * item.quantity)}</strong>
+      </div>
+    `).join('')}
+
+    <div class="kc-total">
+      <span>Subtotal</span>
+      <strong>${money(subtotal)}</strong>
+    </div>
+
+    <p class="kc-status">
+      O frete será calculado antes do pagamento.
+    </p>
+
+    <button class="kc-primary" id="go-checkout" style="width:100%">
+      Continuar para entrega
+    </button>
+  `
+
+  body.querySelectorAll('[data-action]').forEach(button => {
+    button.addEventListener('click', () => {
+      const item = cart.find(product => product.id === button.dataset.id)
+      if (!item) return
+
+      if (button.dataset.action === 'plus') {
+        const product = products.find(p => p.id === item.id)
+
+        if (item.quantity + 1 > Number(product?.stock ?? 0)) {
+          alert(`Estoque disponível: ${product?.stock ?? 0}.`)
+          return
+        }
+
+        item.quantity++
+      }
+
+      if (button.dataset.action === 'minus') {
+        item.quantity--
+
+        if (item.quantity <= 0) {
+          cart = cart.filter(product => product.id !== item.id)
+        }
+      }
+
+      if (button.dataset.action === 'remove') {
+        cart = cart.filter(product => product.id !== item.id)
+      }
+
+      atualizarContador()
+      renderSacola()
+    })
+  })
+
+  body.querySelector('#go-checkout').addEventListener('click', () => {
+    fecharOverlay(cartModal)
+    abrirCheckout()
+  })
+}
+
+function abrirSacola() {
+  renderSacola()
+  abrirOverlay(cartModal)
+}
+
+$('#cart-button').addEventListener('click', abrirSacola)
+
+// Checkout
+function abrirCheckout() {
+  if (cart.length === 0) {
+    alert('Sua sacola está vazia.')
+    return
+  }
+
+  const body = checkoutModal.querySelector('.kc-modal-body')
+
+  const subtotal = cart.reduce(
+    (total, item) => total + item.price * item.quantity,
+    0
+  )
+
+  body.innerHTML = `
+    <p>Preencha seus dados para registrar o pedido.</p>
+
+    <form id="checkout-form">
+      <div class="kc-form-grid">
+        <div class="kc-field full">
+          <label>Nome completo *</label>
+          <input name="customer_name" required maxlength="150">
+        </div>
+
+        <div class="kc-field">
+          <label>E-mail *</label>
+          <input name="customer_email" type="email" required>
+        </div>
+
+        <div class="kc-field">
+          <label>Telefone / WhatsApp *</label>
+          <input name="customer_phone" type="tel" required>
+        </div>
+
+        <div class="kc-field full">
+          <label>CEP *</label>
+          <input name="cep" required maxlength="9" placeholder="00000-000">
+        </div>
+
+        <div class="kc-field full">
+          <label>Endereço *</label>
+          <input name="street" required>
+        </div>
+
+        <div class="kc-field">
+          <label>Número *</label>
+          <input name="number" required>
+        </div>
+
+        <div class="kc-field">
+          <label>Complemento</label>
+          <input name="complement">
+        </div>
+
+        <div class="kc-field">
+          <label>Bairro *</label>
+          <input name="neighborhood" required>
+        </div>
+
+        <div class="kc-field">
+          <label>Cidade *</label>
+          <input name="city" required>
+        </div>
+
+        <div class="kc-field">
+          <label>Estado *</label>
+          <input name="state" required maxlength="2" placeholder="CE">
+        </div>
+
+        <div class="kc-field full">
+          <label>Observações</label>
+          <textarea name="notes" rows="3"></textarea>
+        </div>
+      </div>
+
+      <div class="kc-total">
+        <span>Subtotal dos produtos</span>
+        <strong>${money(subtotal)}</strong>
+      </div>
+
+      <p class="kc-status">
+        Esta etapa registra o pedido para processamento.
+        O frete e o pagamento ainda não estão integrados.
+        Nenhuma cobrança será realizada.
+      </p>
+
+      <button class="kc-primary" type="submit" style="width:100%">
+        Registrar pedido
+      </button>
+    </form>
+
+    <p id="checkout-message" role="status"></p>
+  `
+
+  body.querySelector('#checkout-form').addEventListener(
+    'submit',
+    finalizarPedido
+  )
+
+  abrirOverlay(checkoutModal)
+}
+
+// Registro seguro do pedido pelo Supabase RPC
+async function finalizarPedido(event) {
+  event.preventDefault()
+
+  if (cart.length === 0) return
+
+  const form = event.currentTarget
+  const button = form.querySelector('button[type="submit"]')
+  const message = checkoutModal.querySelector('#checkout-message')
+
+  button.disabled = true
+  button.textContent = 'Registrando pedido...'
+  message.textContent = ''
+
+  const formData = new FormData(form)
+
+  try {
+    const shippingAddress = {
+      cep: String(formData.get('cep')).trim(),
+      street: String(formData.get('street')).trim(),
+      number: String(formData.get('number')).trim(),
+      complement: String(formData.get('complement') || '').trim(),
+      neighborhood: String(formData.get('neighborhood')).trim(),
+      city: String(formData.get('city')).trim(),
+      state: String(formData.get('state')).trim().toUpperCase(),
+      notes: String(formData.get('notes') || '').trim()
+    }
+
+    const items = cart.map(item => ({
+      product_id: item.id,
+      quantity: item.quantity
+    }))
+
+    const { data, error } = await supabase.rpc(
+      'criar_pedido_publico',
+      {
+        p_customer_name: String(formData.get('customer_name')).trim(),
+        p_customer_email: String(formData.get('customer_email')).trim(),
+        p_customer_phone: String(formData.get('customer_phone')).trim(),
+        p_shipping_address: shippingAddress,
+        p_items: items
+      }
+    )
+
+    if (error) throw error
+
+    const order = Array.isArray(data) ? data[0] : data
+
+    if (!order || !order.id) {
+      throw new Error('O pedido não retornou uma confirmação válida.')
+    }
+
+    cart = []
+    atualizarContador()
+
+    bodyResultadoPedido(order.order_number)
+
+  } catch (error) {
+    console.error('Erro ao registrar pedido:', error)
+
+    message.textContent =
+      error.message || 'Não foi possível registrar seu pedido.'
+
+    message.className = 'kc-error'
+
+    button.disabled = false
+    button.textContent = 'Tentar novamente'
+  }
+}
+
+function bodyResultadoPedido(orderNumber) {
+  const body = checkoutModal.querySelector('.kc-modal-body')
+
+  body.innerHTML = `
+    <div style="text-align:center;padding:25px 0">
+      <h2>Pedido registrado!</h2>
+
+      <p>
+        Seu pedido ${orderNumber ? '#' + orderNumber : ''} foi recebido pela KC Joias.
+      </p>
+
+      <p class="kc-status">
+        O pedido está pendente. O frete e o pagamento ainda serão definidos.
+        Nenhuma cobrança foi realizada.
+      </p>
+
+      <button class="kc-primary" id="finish-order">
+        Voltar à loja
+      </button>
+    </div>
+  `
+
+  body.querySelector('#finish-order').addEventListener('click', () => {
+    fecharOverlay(checkoutModal)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  })
+}
+
+// Busca
+$('#search-input').addEventListener('input', event => {
+  searchTerm = event.target.value
+  renderProducts()
+})
+
+// Navegação por categoria
+document.querySelectorAll('[data-category-link], .category-card').forEach(button => {
+  button.addEventListener('click', () => {
+    const category = button.dataset.category || button.dataset.categoryLink
+
+    if (categories.some(item => item.name === category)) {
+      selectedCategory = category
+      renderCategories()
+      renderProducts()
+    }
+
+    $('#colecao').scrollIntoView({ behavior: 'smooth' })
+  })
+})
+
+// Carregamento do catálogo
+async function carregarCatalogo() {
+  const grid = $('#product-grid')
+
+  try {
+    const [categoriesResult, productsResult] = await Promise.all([
+      supabase
+        .from('categories')
+        .select('id, name, slug')
+        .eq('active', true)
+        .order('name'),
+
+      supabase
+        .from('products')
+        .select('id, sku, name, description, price, category_id, featured, stock, active, created_at')
+        .eq('active', true)
+        .order('featured', { ascending: false })
+        .order('created_at', { ascending: false })
+    ])
+
+    if (categoriesResult.error) throw categoriesResult.error
+    if (productsResult.error) throw productsResult.error
+
+    categories = categoriesResult.data || []
+
+    const categoryMap = new Map(
+      categories.map(category => [category.id, category.name])
+    )
+
+    const productRows = productsResult.data || []
+    const productIds = productRows.map(product => product.id)
+
+    let images = []
+
+    if (productIds.length > 0) {
+      const { data, error } = await supabase
+        .from('product_images')
+        .select('product_id, storage_path, alt_text, position')
+        .in('product_id', productIds)
+        .order('position', { ascending: true })
+
+      if (error) throw error
+
+      images = data || []
+    }
+
+    const imageMap = new Map()
+
+    images.forEach(image => {
+      if (!imageMap.has(image.product_id)) {
+        const { data } = supabase.storage
+          .from('produtos-kc')
+          .getPublicUrl(image.storage_path)
+
+        imageMap.set(image.product_id, data.publicUrl)
+      }
+    })
+
+    products = productRows.map(product => ({
+      ...product,
+      category: categoryMap.get(product.category_id) || 'Outras peças',
+      image: imageMap.get(product.id) || ''
+    }))
+
+    renderCategories()
+    renderProducts()
+
+    if (products.length === 0) {
+      grid.innerHTML = '<p>Nossos produtos estarão disponíveis em breve.</p>'
+    }
+
+  } catch (error) {
+    console.error('Erro ao carregar catálogo:', error)
+
+    grid.innerHTML = `
+      <p>Não foi possível carregar os produtos. Tente novamente mais tarde.</p>
+    `
+  }
+}
+
+carregarCatalogo()
