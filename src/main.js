@@ -1,3 +1,4 @@
+
 import { supabase } from './supabase.js'
 import './style.css'
 
@@ -6,6 +7,7 @@ let categories = []
 let cart = []
 let selectedCategory = 'Todos'
 let searchTerm = ''
+let freteConsultado = null
 
 const $ = selector => document.querySelector(selector)
 
@@ -22,6 +24,72 @@ const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({
   "'": '&#39;'
 })[char])
 
+// REGRAS COMERCIAIS
+function obterQuantidadeTotal() {
+  return cart.reduce((total, item) => total + Number(item.quantity || 0), 0)
+}
+
+function obterPercentualDesconto(quantidade) {
+  if (quantidade >= 7) return 15
+  if (quantidade >= 5) return 10
+  if (quantidade >= 3) return 5
+  return 0
+}
+
+function calcularBeneficios(subtotal, quantidade, cidade = '', estado = '') {
+  const percentual = obterPercentualDesconto(quantidade)
+  const desconto = Math.round(subtotal * percentual) / 100
+  const freteOriginal = calcularFrete(cidade, estado)
+
+  const freteGratis = subtotal >= 500
+  const frete = freteGratis
+    ? 0
+    : freteOriginal
+
+  const total = subtotal - desconto + (frete ?? 0)
+
+  return {
+    quantidade,
+    percentual,
+    desconto,
+    freteGratis,
+    freteOriginal,
+    frete,
+    total
+  }
+}
+
+function mensagemProximoBeneficio(quantidade, subtotal) {
+  const mensagens = []
+
+  if (quantidade < 3) {
+    mensagens.push(
+      `Adicione mais ${3 - quantidade} peça(s) para ganhar 5% de desconto.`
+    )
+  } else if (quantidade < 5) {
+    mensagens.push(
+      `Adicione mais ${5 - quantidade} peça(s) para ganhar 10% de desconto.`
+    )
+  } else if (quantidade < 7) {
+    mensagens.push(
+      `Adicione mais ${7 - quantidade} peça(s) para ganhar 15% de desconto.`
+    )
+  } else {
+    mensagens.push('Você já conquistou nosso maior desconto: 15%!')
+  }
+
+  if (subtotal < 500) {
+    mensagens.push(
+      `Faltam ${money(500 - subtotal)} para conquistar frete grátis.`
+    )
+  } else {
+    mensagens.push('Você conquistou frete grátis!')
+  }
+
+  return mensagens
+}
+
+// ESTRUTURA DA LOJA
 $('#app').innerHTML = `
   <div class="announcement">KC JOIAS · SUA ESCOLHA, SEU ESTILO</div>
 
@@ -148,7 +216,7 @@ $('#app').innerHTML = `
   </footer>
 `
 
-// Estilos das janelas e da sacola
+// ESTILOS DAS JANELAS
 const styles = document.createElement('style')
 
 styles.textContent = `
@@ -220,9 +288,7 @@ styles.textContent = `
     font: inherit;
   }
 
-  .kc-secondary:hover {
-    background: #F5F4F1;
-  }
+  .kc-secondary:hover { background: #F5F4F1; }
 
   .kc-modal input,
   .kc-modal textarea {
@@ -301,18 +367,25 @@ styles.textContent = `
     font-size: 12px;
   }
 
-  .kc-remove:hover {
-    color: #393939;
-  }
+  .kc-remove:hover { color: #393939; }
 
   .kc-total {
     display: flex;
     justify-content: space-between;
-    padding: 18px 0;
-    font-size: 19px;
+    gap: 12px;
+    padding: 12px 0;
+    font-size: 16px;
     border-top: 1px solid #EBE9E5;
-    margin-top: 16px;
+    margin-top: 8px;
   }
+
+  .kc-total.final {
+    font-size: 20px;
+    font-weight: 600;
+    margin-top: 12px;
+  }
+
+  .kc-discount { color: #64734D; }
 
   .kc-product-layout {
     display: grid;
@@ -350,13 +423,55 @@ styles.textContent = `
     padding: 12px;
     background: #FAFAF8;
     margin: 14px 0;
-    line-height: 1.5;
+    line-height: 1.6;
     color: #393939;
+    font-size: 14px;
+  }
+
+  .kc-promotion {
+    padding: 14px;
+    margin: 14px 0;
+    background: #F5F4F1;
+    border-left: 3px solid #B49A70;
+    line-height: 1.7;
+    font-size: 14px;
   }
 
   .kc-error {
     color: #9b3d32;
     padding: 10px 0;
+  }
+
+  .kc-shipping-box {
+    border: 1px solid #EBE9E5;
+    padding: 16px;
+    margin: 18px 0;
+    background: #FAFAF8;
+  }
+
+  .kc-shipping-box label {
+    display: block;
+    font-size: 13px;
+    color: #85817C;
+    margin-bottom: 7px;
+  }
+
+  .kc-shipping-row {
+    display: flex;
+    gap: 8px;
+  }
+
+  .kc-shipping-row input {
+    margin: 0;
+    min-width: 0;
+  }
+
+  .kc-shipping-row button { white-space: nowrap; }
+
+  .kc-shipping-result {
+    font-size: 14px;
+    line-height: 1.5;
+    margin: 12px 0 0;
   }
 
   @media(max-width:600px) {
@@ -366,12 +481,14 @@ styles.textContent = `
     .kc-cart-item { grid-template-columns: 62px 1fr; }
     .kc-cart-item > strong { grid-column: 2; }
     .kc-cart-item img { width: 62px; height: 62px; }
+    .kc-shipping-row { flex-direction: column; }
+    .kc-shipping-row button { width: 100%; }
   }
 `
 
 document.head.appendChild(styles)
 
-// Criação das janelas
+// CRIAÇÃO DAS JANELAS
 function criarOverlay(id, titulo) {
   const overlay = document.createElement('div')
   overlay.className = 'kc-overlay'
@@ -421,7 +538,68 @@ document.addEventListener('keydown', event => {
   }
 })
 
-// Detalhes do produto
+// FRETE
+function normalizarCidade(city) {
+  return String(city || '')
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+}
+
+function calcularFrete(city, state) {
+  const cidade = normalizarCidade(city)
+  const estado = String(state || '').trim().toUpperCase()
+
+  if (estado !== 'CE') return null
+
+  if (['fortaleza', 'caucaia'].includes(cidade)) return 15
+
+  if (['maracanau', 'itaitinga', 'eusebio'].includes(cidade)) return 25
+
+  return null
+}
+
+async function consultarFretePorCEP(cep) {
+  const cepLimpo = String(cep || '').replace(/\D/g, '')
+
+  if (cepLimpo.length !== 8) {
+    throw new Error('Informe um CEP válido com 8 números.')
+  }
+
+  const response = await fetch(
+    `https://viacep.com.br/ws/${cepLimpo}/json/`
+  )
+
+  if (!response.ok) {
+    throw new Error('Não foi possível consultar o CEP. Tente novamente.')
+  }
+
+  const endereco = await response.json()
+
+  if (endereco.erro) {
+    throw new Error('CEP não encontrado. Confira os números informados.')
+  }
+
+  const frete = calcularFrete(endereco.localidade, endereco.uf)
+
+  if (frete === null) {
+    throw new Error(
+      `Ainda não atendemos ${endereco.localidade}/${endereco.uf}. No momento, entregamos em Fortaleza, Caucaia, Maracanaú, Itaitinga e Eusébio.`
+    )
+  }
+
+  return {
+    cep: endereco.cep || cepLimpo,
+    street: endereco.logradouro || '',
+    neighborhood: endereco.bairro || '',
+    city: endereco.localidade || '',
+    state: endereco.uf || '',
+    value: frete
+  }
+}
+
+// DETALHES DO PRODUTO
 function abrirDetalhes(productId) {
   const product = products.find(item => item.id === productId)
   if (!product) return
@@ -448,10 +626,36 @@ function abrirDetalhes(productId) {
 
         <p>${semEstoque ? 'Produto indisponível no momento.' : 'Disponível para compra.'}</p>
 
+        <div class="kc-shipping-box">
+          <label for="shipping-cep-product">Consulte o frete pelo seu CEP</label>
+
+          <div class="kc-shipping-row">
+            <input
+              id="shipping-cep-product"
+              type="text"
+              inputmode="numeric"
+              maxlength="9"
+              placeholder="00000-000"
+              autocomplete="postal-code"
+              value="${escapeHTML(freteConsultado?.cep || '')}"
+            >
+
+            <button class="kc-secondary" id="calculate-product-shipping" type="button">
+              Calcular frete
+            </button>
+          </div>
+
+          <p class="kc-shipping-result" id="product-shipping-result">
+            ${freteConsultado
+              ? `Entrega disponível para ${escapeHTML(freteConsultado.city)}/${escapeHTML(freteConsultado.state)}. ${freteConsultado.value === 0 ? 'Frete grátis!' : 'Frete: ' + money(freteConsultado.value)}`
+              : 'Informe seu CEP para consultar a disponibilidade e o valor da entrega.'}
+          </p>
+        </div>
+
         <button
           class="kc-primary"
           id="add-to-cart"
-          ${semEstoque ? 'disabled' : ''}
+          ${semEstoque || !freteConsultado ? 'disabled' : ''}
         >
           ${semEstoque ? 'Indisponível' : 'Adicionar à sacola'}
         </button>
@@ -459,10 +663,79 @@ function abrirDetalhes(productId) {
     </div>
   `
 
+  const cepInput = productModal.querySelector('#shipping-cep-product')
+  const calculateButton = productModal.querySelector('#calculate-product-shipping')
+  const result = productModal.querySelector('#product-shipping-result')
   const addButton = productModal.querySelector('#add-to-cart')
+
+  cepInput.addEventListener('input', () => {
+    cepInput.value = cepInput.value
+      .replace(/\D/g, '')
+      .slice(0, 8)
+      .replace(/^(\d{5})(\d)/, '$1-$2')
+
+    const cepAtual = cepInput.value.replace(/\D/g, '')
+    const cepAnterior = String(freteConsultado?.cep || '').replace(/\D/g, '')
+
+    if (cepAtual !== cepAnterior) {
+      freteConsultado = null
+      addButton.disabled = true
+      result.textContent = 'Calcule o frete para continuar.'
+      result.className = 'kc-shipping-result'
+    }
+  })
+
+  calculateButton.addEventListener('click', async () => {
+    calculateButton.disabled = true
+    calculateButton.textContent = 'Consultando...'
+    result.textContent = 'Consultando o CEP...'
+    result.className = 'kc-shipping-result'
+
+    try {
+      const endereco = await consultarFretePorCEP(cepInput.value)
+
+      freteConsultado = endereco
+
+      const subtotalAtual = cart.reduce(
+        (total, item) => total + Number(item.price) * item.quantity,
+        0
+      )
+
+      const subtotalComProduto = subtotalAtual + Number(product.price)
+      const beneficios = calcularBeneficios(
+        subtotalComProduto,
+        obterQuantidadeTotal() + 1,
+        endereco.city,
+        endereco.state
+      )
+
+      result.textContent = beneficios.freteGratis
+        ? `Entrega disponível para ${endereco.city}/${endereco.state}. Você já tem direito ao frete grátis!`
+        : `Entrega disponível para ${endereco.city}/${endereco.state}. Frete: ${money(endereco.value)}.`
+
+      result.className = 'kc-shipping-result'
+      addButton.disabled = semEstoque
+
+    } catch (error) {
+      freteConsultado = null
+      result.textContent = error.message || 'Não foi possível calcular o frete.'
+      result.className = 'kc-shipping-result kc-error'
+      addButton.disabled = true
+
+    } finally {
+      calculateButton.disabled = false
+      calculateButton.textContent = 'Calcular frete'
+    }
+  })
 
   if (!semEstoque) {
     addButton.addEventListener('click', () => {
+      if (!freteConsultado) {
+        result.textContent = 'Calcule o frete antes de adicionar o produto.'
+        result.className = 'kc-shipping-result kc-error'
+        return
+      }
+
       const added = adicionarSacola(product.id)
 
       if (added) {
@@ -475,7 +748,7 @@ function abrirDetalhes(productId) {
   abrirOverlay(productModal)
 }
 
-// Categorias
+// CATEGORIAS
 function renderCategories() {
   const tabs = $('#category-tabs')
 
@@ -502,7 +775,7 @@ function renderCategories() {
   })
 }
 
-// Catálogo
+// CATÁLOGO
 function renderProducts() {
   const grid = $('#product-grid')
 
@@ -577,14 +850,12 @@ function renderProducts() {
 
   grid.querySelectorAll('[data-add]').forEach(button => {
     button.addEventListener('click', () => {
-      const added = adicionarSacola(button.dataset.add)
-
-      if (added) abrirSacola()
+      abrirDetalhes(button.dataset.add)
     })
   })
 }
 
-// Sacola
+// SACOLA
 function adicionarSacola(productId) {
   const product = products.find(item => item.id === productId)
 
@@ -609,7 +880,7 @@ function adicionarSacola(productId) {
 }
 
 function atualizarContador() {
-  const count = cart.reduce((total, item) => total + item.quantity, 0)
+  const count = obterQuantidadeTotal()
   $('#cart-count').textContent = count
 }
 
@@ -633,9 +904,19 @@ function renderSacola() {
   }
 
   const subtotal = cart.reduce(
-    (total, item) => total + item.price * item.quantity,
+    (total, item) => total + Number(item.price) * item.quantity,
     0
   )
+
+  const quantidade = obterQuantidadeTotal()
+  const beneficios = calcularBeneficios(
+    subtotal,
+    quantidade,
+    freteConsultado?.city,
+    freteConsultado?.state
+  )
+
+  const mensagens = mensagemProximoBeneficio(quantidade, subtotal)
 
   body.innerHTML = `
     ${cart.map(item => `
@@ -661,14 +942,48 @@ function renderSacola() {
       </div>
     `).join('')}
 
+    <div class="kc-promotion">
+      <strong>Benefícios da sua compra</strong>
+      ${mensagens.map(mensagem => `<div>✓ ${escapeHTML(mensagem)}</div>`).join('')}
+    </div>
+
     <div class="kc-total">
       <span>Subtotal</span>
       <strong>${money(subtotal)}</strong>
     </div>
 
+    <div class="kc-total">
+      <span>Desconto (${beneficios.percentual}%)</span>
+      <strong class="kc-discount">
+        ${beneficios.desconto > 0 ? '- ' + money(beneficios.desconto) : money(0)}
+      </strong>
+    </div>
+
+    <div class="kc-total">
+      <span>Frete</span>
+      <strong>
+        ${beneficios.freteGratis
+          ? '<span class="kc-discount">Grátis</span>'
+          : freteConsultado
+            ? money(freteConsultado.value)
+            : 'A calcular'}
+      </strong>
+    </div>
+
     <p class="kc-status">
-      O frete será calculado antes do pagamento.
+      ${freteConsultado
+        ? `Entrega consultada para ${escapeHTML(freteConsultado.city)}/${escapeHTML(freteConsultado.state)}.`
+        : 'O valor e a disponibilidade da entrega serão confirmados no checkout.'}
     </p>
+
+    <div class="kc-total final">
+      <span>Total estimado</span>
+      <strong>
+        ${beneficios.frete === null
+          ? 'A calcular'
+          : money(beneficios.total)}
+      </strong>
+    </div>
 
     <button class="kc-primary" id="go-checkout" style="width:100%">
       Continuar para entrega
@@ -721,7 +1036,68 @@ function abrirSacola() {
 
 $('#cart-button').addEventListener('click', abrirSacola)
 
-// Checkout
+// RESUMO DO FRETE E DESCONTO NO CHECKOUT
+function atualizarResumoFrete() {
+  const cityInput = checkoutModal.querySelector('[name="city"]')
+  const stateInput = checkoutModal.querySelector('[name="state"]')
+  const shippingPreview = checkoutModal.querySelector('#shipping-preview')
+  const shippingValue = checkoutModal.querySelector('#shipping-value')
+  const discountValue = checkoutModal.querySelector('#discount-value')
+  const totalElement = checkoutModal.querySelector('#checkout-total')
+  const promotionMessage = checkoutModal.querySelector('#checkout-promotion')
+
+  if (!cityInput || !stateInput || !shippingPreview || !totalElement) return
+
+  const subtotal = cart.reduce(
+    (total, item) => total + Number(item.price) * item.quantity,
+    0
+  )
+
+  const quantidade = obterQuantidadeTotal()
+  const beneficios = calcularBeneficios(
+    subtotal,
+    quantidade,
+    cityInput.value,
+    stateInput.value
+  )
+
+  if (discountValue) {
+    discountValue.textContent = beneficios.desconto > 0
+      ? `- ${money(beneficios.desconto)} (${beneficios.percentual}%)`
+      : money(0)
+  }
+
+  if (beneficios.freteOriginal === null) {
+    shippingPreview.textContent = cityInput.value.trim()
+      ? 'Não realizamos entregas para esta cidade. Atendemos Fortaleza, Caucaia, Maracanaú, Itaitinga e Eusébio, no Ceará.'
+      : 'Informe a cidade e o estado para calcular o frete.'
+
+    if (shippingValue) shippingValue.textContent = 'A consultar'
+    totalElement.textContent = 'Aguardando endereço'
+    return
+  }
+
+  shippingPreview.textContent = beneficios.freteGratis
+    ? 'Você conquistou frete grátis para este pedido!'
+    : 'Entrega disponível para sua região.'
+
+  if (shippingValue) {
+    shippingValue.textContent = beneficios.freteGratis
+      ? 'Grátis'
+      : money(beneficios.freteOriginal)
+  }
+
+  totalElement.textContent = money(beneficios.total)
+
+  if (promotionMessage) {
+    promotionMessage.innerHTML = mensagemProximoBeneficio(
+      quantidade,
+      subtotal
+    ).map(mensagem => `<div>✓ ${escapeHTML(mensagem)}</div>`).join('')
+  }
+}
+
+// CHECKOUT
 function abrirCheckout() {
   if (cart.length === 0) {
     alert('Sua sacola está vazia.')
@@ -731,38 +1107,41 @@ function abrirCheckout() {
   const body = checkoutModal.querySelector('.kc-modal-body')
 
   const subtotal = cart.reduce(
-    (total, item) => total + item.price * item.quantity,
+    (total, item) => total + Number(item.price) * item.quantity,
     0
   )
 
+  const quantidade = obterQuantidadeTotal()
+  const beneficios = calcularBeneficios(subtotal, quantidade)
+
   body.innerHTML = `
-    <p>Preencha seus dados para registrar o pedido.</p>
+    <p>Confira os dados da entrega e complete suas informações para finalizar o pedido.</p>
 
     <form id="checkout-form">
       <div class="kc-form-grid">
         <div class="kc-field full">
           <label>Nome completo *</label>
-          <input name="customer_name" required maxlength="150">
+          <input name="customer_name" required maxlength="150" autocomplete="name">
         </div>
 
         <div class="kc-field">
           <label>E-mail *</label>
-          <input name="customer_email" type="email" required>
+          <input name="customer_email" type="email" required autocomplete="email">
         </div>
 
         <div class="kc-field">
           <label>Telefone / WhatsApp *</label>
-          <input name="customer_phone" type="tel" required>
+          <input name="customer_phone" type="tel" required autocomplete="tel">
         </div>
 
         <div class="kc-field full">
           <label>CEP *</label>
-          <input name="cep" required maxlength="9" placeholder="00000-000">
+          <input name="cep" required maxlength="9" placeholder="00000-000" autocomplete="postal-code">
         </div>
 
         <div class="kc-field full">
           <label>Endereço *</label>
-          <input name="street" required>
+          <input name="street" required autocomplete="address-line1">
         </div>
 
         <div class="kc-field">
@@ -777,17 +1156,17 @@ function abrirCheckout() {
 
         <div class="kc-field">
           <label>Bairro *</label>
-          <input name="neighborhood" required>
+          <input name="neighborhood" required autocomplete="address-level3">
         </div>
 
         <div class="kc-field">
           <label>Cidade *</label>
-          <input name="city" required>
+          <input name="city" required autocomplete="address-level2">
         </div>
 
         <div class="kc-field">
           <label>Estado *</label>
-          <input name="state" required maxlength="2" placeholder="CE">
+          <input name="state" required maxlength="2" placeholder="CE" autocomplete="address-level1">
         </div>
 
         <div class="kc-field full">
@@ -796,34 +1175,86 @@ function abrirCheckout() {
         </div>
       </div>
 
+      <div class="kc-promotion">
+        <strong>Benefícios da sua compra</strong>
+        <div id="checkout-promotion">
+          ${mensagemProximoBeneficio(quantidade, subtotal)
+            .map(mensagem => `<div>✓ ${escapeHTML(mensagem)}</div>`).join('')}
+        </div>
+      </div>
+
       <div class="kc-total">
         <span>Subtotal dos produtos</span>
         <strong>${money(subtotal)}</strong>
       </div>
 
+      <div class="kc-total">
+        <span>Desconto (${beneficios.percentual}%)</span>
+        <strong class="kc-discount" id="discount-value">
+          ${beneficios.desconto > 0 ? '- ' + money(beneficios.desconto) : money(0)}
+        </strong>
+      </div>
+
+      <div class="kc-total">
+        <span>Frete</span>
+        <strong id="shipping-value">Aguardando endereço</strong>
+      </div>
+
+      <p class="kc-status" id="shipping-preview">
+        Confira a cidade e o estado para calcular o frete.
+      </p>
+
+      <div class="kc-total final">
+        <span>Total com entrega</span>
+        <strong id="checkout-total">Aguardando endereço</strong>
+      </div>
+
       <p class="kc-status">
-        Esta etapa registra o pedido para processamento.
-        O frete e o pagamento ainda não estão integrados.
-        Nenhuma cobrança será realizada.
+        Fortaleza e Caucaia: R$ 15,00. Maracanaú, Itaitinga e Eusébio: R$ 25,00.
+        Pedidos com subtotal a partir de R$ 500 têm frete grátis.
+      </p>
+
+      <p class="kc-status">
+        O pedido será registrado e o pagamento será encaminhado pela InfinitePay.
+        As opções de parcelamento serão apresentadas conforme as condições disponíveis no pagamento.
       </p>
 
       <button class="kc-primary" type="submit" style="width:100%">
-        Registrar pedido
+        Ir para pagamento
       </button>
     </form>
 
     <p id="checkout-message" role="status"></p>
   `
 
+  if (freteConsultado) {
+    body.querySelector('[name="cep"]').value = freteConsultado.cep || ''
+    body.querySelector('[name="street"]').value = freteConsultado.street || ''
+    body.querySelector('[name="neighborhood"]').value = freteConsultado.neighborhood || ''
+    body.querySelector('[name="city"]').value = freteConsultado.city || ''
+    body.querySelector('[name="state"]').value = freteConsultado.state || ''
+  }
+
+  body.querySelector('[name="cep"]').addEventListener('input', event => {
+    event.target.value = event.target.value
+      .replace(/\D/g, '')
+      .slice(0, 8)
+      .replace(/^(\d{5})(\d)/, '$1-$2')
+  })
+
+  body.querySelector('[name="city"]').addEventListener('input', atualizarResumoFrete)
+  body.querySelector('[name="state"]').addEventListener('input', atualizarResumoFrete)
+
   body.querySelector('#checkout-form').addEventListener(
     'submit',
     finalizarPedido
   )
 
+  atualizarResumoFrete()
   abrirOverlay(checkoutModal)
 }
 
-// Registro seguro do pedido pelo Supabase RPC
+// REGISTRO DO PEDIDO
 async function finalizarPedido(event) {
   event.preventDefault()
 
@@ -838,6 +1269,18 @@ async function finalizarPedido(event) {
   message.textContent = ''
 
   const formData = new FormData(form)
+  const frete = calcularFrete(formData.get('city'), formData.get('state'))
+
+  if (frete === null) {
+    message.textContent = 'Não realizamos entregas para esta cidade. Confira as localidades atendidas e o estado CE.'
+    message.className = 'kc-error'
+    button.disabled = false
+    button.textContent = 'Ir para pagamento'
+    return
+  }
+
+  // Guardamos a quantidade antes de limpar a sacola.
+  const quantidadePedido = obterQuantidadeTotal()
 
   try {
     const shippingAddress = {
@@ -875,10 +1318,37 @@ async function finalizarPedido(event) {
       throw new Error('O pedido não retornou uma confirmação válida.')
     }
 
+    const subtotalConfirmado = Number(order.subtotal || 0)
+    const percentual = obterPercentualDesconto(quantidadePedido)
+    const desconto = Math.round(subtotalConfirmado * percentual) / 100
+
+    // O total retornado pelo banco é a fonte definitiva.
+    const freteConfirmado = Number(order.total) - (
+      subtotalConfirmado - desconto
+    )
+
+    const resumoPedido = {
+      subtotal: subtotalConfirmado,
+      percentual,
+      desconto,
+      frete: Math.max(0, freteConfirmado),
+      total: Number(order.total)
+    }
+
     cart = []
     atualizarContador()
 
-    bodyResultadoPedido(order.order_number)
+    try {
+      await gerarLinkPagamento(order)
+    } catch (paymentError) {
+      console.error('Erro ao gerar pagamento:', paymentError)
+
+      bodyResultadoPedido(
+        order,
+        paymentError.message || 'Não foi possível gerar o link de pagamento.',
+        resumoPedido
+      )
+    }
 
   } catch (error) {
     console.error('Erro ao registrar pedido:', error)
@@ -893,7 +1363,30 @@ async function finalizarPedido(event) {
   }
 }
 
-function bodyResultadoPedido(orderNumber) {
+// PAGAMENTO INFINITEPAY
+async function gerarLinkPagamento(order) {
+  const { data, error } = await supabase.functions.invoke(
+    'criar-checkout-kc',
+    {
+      body: {
+        order_id: order.id
+      }
+    }
+  )
+
+  if (error) throw error
+
+  if (!data?.success || !data?.checkout_url) {
+    throw new Error(
+      data?.message || data?.error || 'A InfinitePay não retornou um link de pagamento válido.'
+    )
+  }
+
+  window.location.assign(data.checkout_url)
+}
+
+// RESULTADO DO PEDIDO
+function bodyResultadoPedido(order, paymentError = '', resumo = {}) {
   const body = checkoutModal.querySelector('.kc-modal-body')
 
   body.innerHTML = `
@@ -901,19 +1394,79 @@ function bodyResultadoPedido(orderNumber) {
       <h2>Pedido registrado!</h2>
 
       <p>
-        Seu pedido ${orderNumber ? '#' + orderNumber : ''} foi recebido pela KC Joias.
+        Seu pedido ${order?.order_number ? '#' + order.order_number : ''} foi recebido pela KC Joias.
       </p>
 
-      <p class="kc-status">
-        O pedido está pendente. O frete e o pagamento ainda serão definidos.
-        Nenhuma cobrança foi realizada.
-      </p>
+      <div class="kc-status" style="text-align:left">
+        <div class="kc-total">
+          <span>Subtotal</span>
+          <strong>${money(resumo.subtotal ?? order?.subtotal)}</strong>
+        </div>
 
-      <button class="kc-primary" id="finish-order">
+        <div class="kc-total">
+          <span>Desconto (${Number(resumo.percentual || 0)}%)</span>
+          <strong class="kc-discount">
+            - ${money(resumo.desconto)}
+          </strong>
+        </div>
+
+        <div class="kc-total">
+          <span>Frete</span>
+          <strong>
+            ${Number(resumo.frete || 0) === 0
+              ? 'Grátis'
+              : money(resumo.frete)}
+          </strong>
+        </div>
+
+        <div class="kc-total final">
+          <span>Total do pedido</span>
+          <strong>${money(resumo.total ?? order?.total)}</strong>
+        </div>
+      </div>
+
+      ${paymentError ? `
+        <p class="kc-error" id="payment-error">
+          O pedido foi registrado, mas não conseguimos abrir o pagamento: ${escapeHTML(paymentError)}
+        </p>
+        <button class="kc-primary" id="retry-payment">
+          Tentar gerar pagamento novamente
+        </button>
+      ` : `
+        <p class="kc-status">
+          Estamos encaminhando você para o pagamento seguro da InfinitePay.
+        </p>
+      `}
+
+      <button class="kc-secondary" id="finish-order" style="display:block;width:100%;margin-top:14px">
         Voltar à loja
       </button>
     </div>
   `
+
+  const retryButton = body.querySelector('#retry-payment')
+
+  if (retryButton) {
+    retryButton.addEventListener('click', async () => {
+      retryButton.disabled = true
+      retryButton.textContent = 'Gerando pagamento...'
+
+      try {
+        await gerarLinkPagamento(order)
+      } catch (error) {
+        console.error('Erro ao tentar gerar pagamento novamente:', error)
+
+        const errorElement = body.querySelector('#payment-error')
+
+        errorElement.textContent =
+          'O pedido foi registrado, mas não conseguimos abrir o pagamento: ' +
+          (error.message || 'Tente novamente.')
+
+        retryButton.disabled = false
+        retryButton.textContent = 'Tentar gerar pagamento novamente'
+      }
+    })
+  }
 
   body.querySelector('#finish-order').addEventListener('click', () => {
     fecharOverlay(checkoutModal)
@@ -921,13 +1474,13 @@ function bodyResultadoPedido(orderNumber) {
   })
 }
 
-// Busca
+// BUSCA
 $('#search-input').addEventListener('input', event => {
   searchTerm = event.target.value
   renderProducts()
 })
 
-// Navegação por categoria
+// NAVEGAÇÃO POR CATEGORIA
 document.querySelectorAll('[data-category-link], .category-card').forEach(button => {
   button.addEventListener('click', () => {
     const category = button.dataset.category || button.dataset.categoryLink
@@ -942,7 +1495,7 @@ document.querySelectorAll('[data-category-link], .category-card').forEach(button
   })
 })
 
-// Carregamento do catálogo
+// CARREGAMENTO DO CATÁLOGO
 async function carregarCatalogo() {
   const grid = $('#product-grid')
 
