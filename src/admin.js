@@ -5,6 +5,7 @@ const $ = (id) => document.getElementById(id)
 
 const screens = {
   login: $('loginCard'),
+  resetPassword: $('resetPasswordCard'),
   dashboard: $('dashboardCard'),
   products: $('productsPanel'),
   stock: $('stockPanel'),
@@ -16,6 +17,7 @@ const screens = {
 
 let editingProductId = null
 let categories = []
+let recoveryMode = false
 
 function mostrarTela(tela) {
   Object.entries(screens).forEach(([name, element]) => {
@@ -110,6 +112,110 @@ $('loginForm').addEventListener('submit', async (event) => {
   } finally {
     $('loginButton').disabled = false
     $('loginButton').textContent = 'Entrar'
+  }
+})
+
+/* RECUPERAÇÃO DE SENHA */
+
+$('forgotPasswordButton').addEventListener('click', async () => {
+  const email = $('email').value.trim()
+  const button = $('forgotPasswordButton')
+
+  $('message').textContent = ''
+
+  if (!email) {
+    $('message').textContent =
+      'Informe seu e-mail para receber o link de recuperação.'
+    $('email').focus()
+    return
+  }
+
+  button.disabled = true
+  button.textContent = 'Enviando...'
+
+  try {
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/admin.html`
+    })
+
+    if (error) throw error
+
+    $('message').textContent =
+      'Se o e-mail estiver cadastrado, você receberá um link para redefinir sua senha.'
+
+  } catch (error) {
+    $('message').textContent =
+      error.message || 'Não foi possível enviar o e-mail.'
+
+  } finally {
+    button.disabled = false
+    button.textContent = 'Esqueci minha senha'
+  }
+})
+
+/* DETECTAR LINK DE RECUPERAÇÃO */
+
+supabase.auth.onAuthStateChange((event) => {
+  if (event === 'PASSWORD_RECOVERY') {
+    recoveryMode = true
+    mostrarTela('resetPassword')
+  }
+})
+
+/* CADASTRAR NOVA SENHA */
+
+$('resetPasswordForm').addEventListener('submit', async (event) => {
+  event.preventDefault()
+
+  const password = $('newPassword').value
+  const confirmation = $('confirmPassword').value
+  const button = $('resetPasswordButton')
+
+  $('resetMessage').textContent = ''
+
+  if (password.length < 8) {
+    $('resetMessage').textContent =
+      'A senha precisa ter pelo menos 8 caracteres.'
+    return
+  }
+
+  if (password !== confirmation) {
+    $('resetMessage').textContent =
+      'As senhas digitadas não são iguais.'
+    return
+  }
+
+  button.disabled = true
+  button.textContent = 'Salvando...'
+
+  try {
+    const { error } = await supabase.auth.updateUser({
+      password
+    })
+
+    if (error) throw error
+
+    $('resetMessage').textContent =
+      'Senha alterada com sucesso! Você já pode entrar com sua nova senha.'
+
+    await supabase.auth.signOut()
+
+    $('resetPasswordForm').reset()
+    recoveryMode = false
+
+    setTimeout(() => {
+      mostrarTela('login')
+      $('message').textContent = 'Sua senha foi atualizada. Faça login novamente.'
+      $('resetMessage').textContent = ''
+    }, 1800)
+
+  } catch (error) {
+    $('resetMessage').textContent =
+      error.message || 'Não foi possível alterar sua senha.'
+
+  } finally {
+    button.disabled = false
+    button.textContent = 'Salvar nova senha'
   }
 })
 
@@ -958,10 +1064,32 @@ $('paymentForm').addEventListener('submit', async (event) => {
 /* INICIALIZAÇÃO */
 
 async function iniciar() {
+  const hashParams = new URLSearchParams(
+    window.location.hash.substring(1)
+  )
+
+  const queryParams = new URLSearchParams(
+    window.location.search
+  )
+
+  if (
+    hashParams.get('type') === 'recovery' ||
+    queryParams.get('type') === 'recovery'
+  ) {
+    recoveryMode = true
+    mostrarTela('resetPassword')
+    return
+  }
+
   const { data, error } = await supabase.auth.getSession()
 
   if (error || !data.session) {
     mostrarTela('login')
+    return
+  }
+
+  if (recoveryMode) {
+    mostrarTela('resetPassword')
     return
   }
 
