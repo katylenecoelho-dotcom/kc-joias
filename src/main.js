@@ -10,7 +10,6 @@ let searchTerm = ''
 let freteConsultado = null
 
 const CHAVE_SACOLA = 'kc-sacola'
-const CHAVE_ULTIMO_PEDIDO = 'kc-ultimo-pedido'
 
 const $ = selector => document.querySelector(selector)
 
@@ -1414,15 +1413,6 @@ async function finalizarPedido(event) {
     atualizarContador()
 
     try {
-      localStorage.setItem(CHAVE_ULTIMO_PEDIDO, JSON.stringify({
-        id: order.id,
-        order_number: order.order_number
-      }))
-    } catch {
-      // Serve apenas para mostrar o número do pedido na volta do pagamento.
-    }
-
-    try {
       await gerarLinkPagamento(order)
     } catch (paymentError) {
       console.error('Erro ao gerar pagamento:', paymentError)
@@ -1567,18 +1557,9 @@ function mostrarRetornoPagamento() {
 
   if (!referencia || !params.get('transaction_nsu')) return
 
-  let pedido = null
-
-  try {
-    pedido = JSON.parse(localStorage.getItem(CHAVE_ULTIMO_PEDIDO))
-  } catch {
-    // Sem o número salvo, a mensagem aparece sem ele.
-  }
-
-  const numero = pedido?.order_number &&
-    [pedido.id, pedido.order_number].map(String).includes(referencia)
-    ? ` #${pedido.order_number}`
-    : ''
+  // A função criar-checkout-kc identifica o pedido como KC-<número>.
+  const pedido = referencia.match(/^KC-(\d+)$/)
+  const numero = pedido ? ` #${pedido[1]}` : ''
 
   let comprovante = ''
 
