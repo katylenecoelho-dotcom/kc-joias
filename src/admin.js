@@ -765,6 +765,23 @@ const orderStatuses = [
   ['cancelled', 'Cancelado']
 ]
 
+function enderecoEntrega(address) {
+  if (!address) return '<p>Sem endereço de entrega registrado</p>'
+
+  const rua = [address.street, address.number, address.complement]
+    .filter(Boolean).join(', ')
+
+  const cidade = [address.city, address.state].filter(Boolean).join('/')
+
+  const linha = [rua, address.neighborhood, cidade, address.cep && `CEP ${address.cep}`]
+    .filter(Boolean).join(' · ')
+
+  return `
+    <p><strong>Entrega:</strong> ${escapar(linha)}</p>
+    ${address.notes ? `<p><strong>Observações:</strong> ${escapar(address.notes)}</p>` : ''}
+  `
+}
+
 async function carregarPedidos() {
   $('ordersList').textContent = 'Carregando pedidos...'
 
@@ -772,7 +789,7 @@ async function carregarPedidos() {
     .from('orders')
     .select(`
       id, order_number, customer_name, customer_email,
-      customer_phone, total, status, created_at,
+      customer_phone, shipping_address, total, status, created_at,
       order_items(product_name, quantity, unit_price, subtotal)
     `)
     .order('created_at', { ascending: false })
@@ -804,6 +821,7 @@ async function carregarPedidos() {
           <p>${(order.order_items || []).map(item =>
             `${escapar(item.product_name)} (${item.quantity}x)`
           ).join(', ') || 'Sem itens listados'}</p>
+          ${enderecoEntrega(order.shipping_address)}
 
           <div class="order-status">
             <select data-order-status="${order.id}">
@@ -1078,6 +1096,18 @@ async function iniciar() {
   ) {
     recoveryMode = true
     mostrarTela('resetPassword')
+    return
+  }
+
+  // O Supabase devolve o erro no endereço quando o link de senha não vale mais.
+  if (hashParams.get('error') || queryParams.get('error')) {
+    const code = hashParams.get('error_code') || queryParams.get('error_code')
+
+    mostrarTela('login')
+    $('message').textContent = code === 'otp_expired'
+      ? 'Este link de recuperação venceu ou já foi usado. Informe seu e-mail e clique em "Esqueci minha senha" para receber outro.'
+      : 'Não foi possível validar o link. Informe seu e-mail e clique em "Esqueci minha senha" para receber outro.'
+    window.history.replaceState(null, '', window.location.pathname)
     return
   }
 

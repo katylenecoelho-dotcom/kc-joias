@@ -9,6 +9,9 @@ let selectedCategory = 'Todos'
 let searchTerm = ''
 let freteConsultado = null
 
+const CHAVE_SACOLA = 'kc-sacola'
+const CHAVE_ULTIMO_PEDIDO = 'kc-ultimo-pedido'
+
 const $ = selector => document.querySelector(selector)
 
 const money = value => Number(value || 0).toLocaleString('pt-BR', {
@@ -882,6 +885,42 @@ function adicionarSacola(productId) {
 function atualizarContador() {
   const count = obterQuantidadeTotal()
   $('#cart-count').textContent = count
+  salvarSacola()
+}
+
+// Guardamos só o produto e a quantidade. Preço e estoque vêm sempre do catálogo.
+function salvarSacola() {
+  try {
+    localStorage.setItem(CHAVE_SACOLA, JSON.stringify(
+      cart.map(item => ({ id: item.id, quantity: item.quantity }))
+    ))
+  } catch {
+    // Sem armazenamento no navegador, a sacola vale só para esta visita.
+  }
+}
+
+function restaurarSacola() {
+  let salvos = []
+
+  try {
+    salvos = JSON.parse(localStorage.getItem(CHAVE_SACOLA)) || []
+  } catch {
+    return
+  }
+
+  if (!Array.isArray(salvos)) return
+
+  cart = salvos.flatMap(salvo => {
+    const product = products.find(item => item.id === salvo?.id)
+    const quantity = Math.min(
+      Math.floor(Number(salvo?.quantity)),
+      Number(product?.stock)
+    )
+
+    return quantity > 0 ? [{ ...product, quantity }] : []
+  })
+
+  atualizarContador()
 }
 
 function renderSacola() {
@@ -1070,7 +1109,7 @@ function atualizarResumoFrete() {
   if (beneficios.freteOriginal === null) {
     shippingPreview.textContent = cityInput.value.trim()
       ? 'Não realizamos entregas para esta cidade. Atendemos Fortaleza, Caucaia, Maracanaú, Itaitinga e Eusébio, no Ceará.'
-      : 'Informe a cidade e o estado para calcular o frete.'
+      : 'Informe o CEP para calcular o frete.'
 
     if (shippingValue) shippingValue.textContent = 'A consultar'
     totalElement.textContent = 'Aguardando endereço'
@@ -1094,6 +1133,43 @@ function atualizarResumoFrete() {
       quantidade,
       subtotal
     ).map(mensagem => `<div>✓ ${escapeHTML(mensagem)}</div>`).join('')
+  }
+}
+
+// Ao trocar o CEP, a cidade e o frete anteriores deixam de valer.
+async function atualizarEnderecoPeloCEP() {
+  const campo = nome => checkoutModal.querySelector(`[name="${nome}"]`)
+  const aviso = checkoutModal.querySelector('#shipping-preview')
+  const cepInput = campo('cep')
+  const cep = cepInput.value.replace(/\D/g, '')
+
+  freteConsultado = null
+  campo('city').value = ''
+  campo('state').value = ''
+  atualizarResumoFrete()
+
+  if (cep.length !== 8) return
+
+  aviso.textContent = 'Consultando o CEP...'
+
+  // Ignora a resposta se a cliente já digitou outro CEP ou reabriu o checkout.
+  const aindaVale = () =>
+    cepInput.isConnected && cepInput.value.replace(/\D/g, '') === cep
+
+  try {
+    const endereco = await consultarFretePorCEP(cep)
+    if (!aindaVale()) return
+
+    freteConsultado = endereco
+    campo('street').value = endereco.street
+    campo('neighborhood').value = endereco.neighborhood
+    campo('city').value = endereco.city
+    campo('state').value = endereco.state
+    atualizarResumoFrete()
+  } catch (error) {
+    if (aindaVale()) {
+      aviso.textContent = error.message || 'Não foi possível consultar o CEP.'
+    }
   }
 }
 
@@ -1161,12 +1237,12 @@ function abrirCheckout() {
 
         <div class="kc-field">
           <label>Cidade *</label>
-          <input name="city" required autocomplete="address-level2">
+          <input name="city" required readonly placeholder="Preenchida pelo CEP">
         </div>
 
         <div class="kc-field">
           <label>Estado *</label>
-          <input name="state" required maxlength="2" placeholder="CE" autocomplete="address-level1">
+          <input name="state" required readonly placeholder="Preenchido pelo CEP">
         </div>
 
         <div class="kc-field full">
@@ -1201,7 +1277,7 @@ function abrirCheckout() {
       </div>
 
       <p class="kc-status" id="shipping-preview">
-        Confira a cidade e o estado para calcular o frete.
+        Informe o CEP para calcular o frete.
       </p>
 
       <div class="kc-total final">
@@ -1240,10 +1316,9 @@ function abrirCheckout() {
       .replace(/\D/g, '')
       .slice(0, 8)
       .replace(/^(\d{5})(\d)/, '$1-$2')
-  })
 
-  body.querySelector('[name="city"]').addEventListener('input', atualizarResumoFrete)
-  body.querySelector('[name="state"]').addEventListener('input', atualizarResumoFrete)
+    atualizarEnderecoPeloCEP()
+  })
 
   body.querySelector('#checkout-form').addEventListener(
     'submit',
@@ -1272,7 +1347,7 @@ async function finalizarPedido(event) {
   const frete = calcularFrete(formData.get('city'), formData.get('state'))
 
   if (frete === null) {
-    message.textContent = 'Não realizamos entregas para esta cidade. Confira as localidades atendidas e o estado CE.'
+    message.textContent = 'Informe um CEP atendido para calcular o frete. Entregamos em Fortaleza, Caucaia, Maracanaú, Itaitinga e Eusébio.'
     message.className = 'kc-error'
     button.disabled = false
     button.textContent = 'Ir para pagamento'
@@ -1337,6 +1412,15 @@ async function finalizarPedido(event) {
 
     cart = []
     atualizarContador()
+
+    try {
+      localStorage.setItem(CHAVE_ULTIMO_PEDIDO, JSON.stringify({
+        id: order.id,
+        order_number: order.order_number
+      }))
+    } catch {
+      // Serve apenas para mostrar o número do pedido na volta do pagamento.
+    }
 
     try {
       await gerarLinkPagamento(order)
@@ -1474,6 +1558,67 @@ function bodyResultadoPedido(order, paymentError = '', resumo = {}) {
   })
 }
 
+// VOLTA DO PAGAMENTO
+// Os dados chegam pelo endereço da página e podem ser alterados por qualquer pessoa.
+// Por isso a loja não afirma que o pagamento foi aprovado: quem confirma é o webhook.
+function mostrarRetornoPagamento() {
+  const params = new URLSearchParams(window.location.search)
+  const referencia = params.get('order_nsu')
+
+  if (!referencia || !params.get('transaction_nsu')) return
+
+  let pedido = null
+
+  try {
+    pedido = JSON.parse(localStorage.getItem(CHAVE_ULTIMO_PEDIDO))
+  } catch {
+    // Sem o número salvo, a mensagem aparece sem ele.
+  }
+
+  const numero = pedido?.order_number &&
+    [pedido.id, pedido.order_number].map(String).includes(referencia)
+    ? ` #${pedido.order_number}`
+    : ''
+
+  let comprovante = ''
+
+  try {
+    const url = new URL(params.get('receipt_url'))
+
+    if (url.protocol === 'https:' && /(^|\.)infinitepay\.io$/.test(url.hostname)) {
+      comprovante = url.href
+    }
+  } catch {
+    // Sem comprovante válido, o link não aparece.
+  }
+
+  const modal = criarOverlay('payment-return-modal', 'Obrigada pela sua compra!')
+
+  modal.querySelector('.kc-modal-body').innerHTML = `
+    <p class="kc-status">
+      Recebemos o retorno do pagamento do seu pedido${escapeHTML(numero)}.
+      Assim que a InfinitePay confirmar, começamos a preparar a entrega.
+    </p>
+    ${comprovante ? `
+      <p class="kc-status">
+        <a href="${escapeHTML(comprovante)}" target="_blank" rel="noopener noreferrer">
+          <u>Ver comprovante da InfinitePay</u>
+        </a>
+      </p>
+    ` : ''}
+    <button class="kc-primary" id="close-payment-return">Voltar à loja</button>
+  `
+
+  modal.querySelector('#close-payment-return').addEventListener('click', () => {
+    fecharOverlay(modal)
+  })
+
+  abrirOverlay(modal)
+
+  // Limpa o endereço para o aviso não voltar ao recarregar a página.
+  window.history.replaceState(null, '', window.location.pathname)
+}
+
 // BUSCA
 $('#search-input').addEventListener('input', event => {
   searchTerm = event.target.value
@@ -1559,6 +1704,7 @@ async function carregarCatalogo() {
       image: imageMap.get(product.id) || ''
     }))
 
+    restaurarSacola()
     renderCategories()
     renderProducts()
 
@@ -1575,4 +1721,5 @@ async function carregarCatalogo() {
   }
 }
 
+mostrarRetornoPagamento()
 carregarCatalogo()
